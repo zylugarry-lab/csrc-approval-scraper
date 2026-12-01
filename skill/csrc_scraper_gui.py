@@ -46,6 +46,9 @@ except Exception:
     _cn_is_workday = None
 
 DEFAULT_DATA_START_DATE = "2024-01-01"
+# ETF 新主题 / 接收材料超7工作日 / 重复注册 等 Sheet 的默认基线起点。
+# 「今日」主区间不含较早申请日，若不另拉基线，ETF_接收材料（任务一）表会空。
+ETF_SHEETS_START_DATE = "2026-01-01"
 
 # 日常一键勾选的对标机构（可改）
 COMMON_BENCHMARKS = [
@@ -1208,7 +1211,7 @@ def export_progress_workbook_xlsx(
     # - 对比口径：用全历史数据做 seen_before（etf_theme_compare_data；未提供则退回到当前 data）
     # - 输出口径：从 2026-01-01 起（可选限制到 etf_output_end_date），每主题只保留最早发布日；
     #   若最早日有多家公司则该日全部列出（见 build_etf_new_theme_sheet_rows）
-    cutoff = "2026-01-01"
+    cutoff = ETF_SHEETS_START_DATE
     etf_base = etf_theme_compare_data if etf_theme_compare_data is not None else data
     etf_base_summary = [summarize_progress(r) for r in etf_base]
     etf_rows = [r for r in etf_base_summary if (r.get("fund_type") or "").strip() == "ETF"]
@@ -2137,7 +2140,7 @@ class CSRCScraperGUI:
         self.etf_full_history_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(
             row5c,
-            text="ETF新主题：额外抓全历史对比（很慢，日常可不勾）",
+            text="ETF相关Sheet再抓2024全历史（很慢；默认已含2026起基线）",
             variable=self.etf_full_history_var,
         ).pack(side="left", padx=(88, 0))
 
@@ -2549,21 +2552,54 @@ class CSRCScraperGUI:
                 elif dtype == "all":
                     etf_output_end_date = end_date
 
-                if (
-                    want_excel
-                    and self.progress_layout_var.get() == "summary"
-                    and bool(self.etf_full_history_var.get())
-                ):
-                    try:
-                        self.logger.info("ETF新主题：开始抓取全历史数据用于对比（不受日期范围影响）...")
-                        etf_theme_compare_base = self._fetch_all(client, "progress")
-                        self.logger.info("ETF新主题：全历史共抓到 %d 条 progress 记录", len(etf_theme_compare_base))
-                    except Exception as e:
-                        self.logger.warning("ETF新主题：全历史对比数据抓取失败，将退回到当前日期范围：%s", e)
-                elif want_excel and self.progress_layout_var.get() == "summary":
-                    self.logger.info(
-                        "ETF新主题：未勾选全历史对比，将仅用当前日期范围估算（更快）；需要精确口径请勾选后再跑"
-                    )
+                if want_excel and self.progress_layout_var.get() == "summary":
+                    if bool(self.etf_full_history_var.get()):
+                        try:
+                            self.logger.info(
+                                "ETF相关Sheet：开始抓取全历史数据（自 %s，不受主日期范围影响）...",
+                                DEFAULT_DATA_START_DATE,
+                            )
+                            etf_theme_compare_base = self._fetch_all(client, "progress")
+                            self.logger.info(
+                                "ETF相关Sheet：全历史共抓到 %d 条 progress 记录",
+                                len(etf_theme_compare_base),
+                            )
+                        except Exception as e:
+                            self.logger.warning(
+                                "ETF全历史基线抓取失败，将尝试 2026 起基线：%s", e
+                            )
+                    if etf_theme_compare_base is None:
+                        # 日常「今日」等短区间不含卡在接收材料（任务一）的较早申请日；
+                        # 默认补拉 2026-01-01 起基线，避免 ETF_接收材料超7工作日 空表。
+                        if dtype in ("range", "all"):
+                            covers_baseline = (
+                                data_start <= ETF_SHEETS_START_DATE and end_date >= today_str
+                            )
+                        else:
+                            covers_baseline = False
+                        if covers_baseline:
+                            self.logger.info(
+                                "主区间已覆盖 ETF Sheet 基线（%s 起），跳过额外抓取",
+                                ETF_SHEETS_START_DATE,
+                            )
+                        else:
+                            try:
+                                self.logger.info(
+                                    "ETF相关Sheet：抓取 %s 起基线（接收材料超期/新主题；约数秒）...",
+                                    ETF_SHEETS_START_DATE,
+                                )
+                                etf_theme_compare_base = self._fetch_date_range(
+                                    client, "progress", ETF_SHEETS_START_DATE, today_str
+                                )
+                                self.logger.info(
+                                    "ETF相关Sheet：2026 起基线共 %d 条",
+                                    len(etf_theme_compare_base or []),
+                                )
+                            except Exception as e:
+                                self.logger.warning(
+                                    "ETF 2026 基线抓取失败，将退回主日期范围（接收材料表可能为空）：%s",
+                                    e,
+                                )
 
             if self._stopped:
                 self.logger.info("爬取已停止")
