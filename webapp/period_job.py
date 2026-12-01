@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -166,9 +167,29 @@ def run_period_job(
 
     tag = f"{start_date.replace('-', '')}_{end_date.replace('-', '')}"
 
-    if include_progress:
+    # 进度 + 结果并行拉取（互不依赖），缩短区间双源墙钟时间
+    if include_progress and include_result:
+        logger.info("并行拉取审批进度 + 行政许可 %s~%s", start_date, end_date)
+
+        def _pull_progress():
+            return _fetch_date_range(client, "progress", start_date, end_date, logger)
+
+        def _pull_result():
+            return _fetch_date_range(client, "result", start_date, end_date, logger)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fut_p = pool.submit(_pull_progress)
+            fut_r = pool.submit(_pull_result)
+            progress = fut_p.result()
+            results = fut_r.result()
+    elif include_progress:
         logger.info("拉取审批进度公示 %s~%s", start_date, end_date)
         progress = _fetch_date_range(client, "progress", start_date, end_date, logger)
+    elif include_result:
+        logger.info("拉取行政许可事项 %s~%s", start_date, end_date)
+        results = _fetch_date_range(client, "result", start_date, end_date, logger)
+
+    if include_progress:
         xlsx = out / f"审批进度公示_{tag}.xlsx"
         leaders_rows, leaders_fields = build_leaders_vs_gtht_rows(
             [summarize_progress(r) for r in progress]
@@ -184,8 +205,6 @@ def run_period_job(
         stats["progress_count"] = len(progress)
 
     if include_result:
-        logger.info("拉取行政许可事项 %s~%s", start_date, end_date)
-        results = _fetch_date_range(client, "result", start_date, end_date, logger)
         xlsx = out / f"行政许可事项_{tag}.xlsx"
         rows = sorted(
             results,
