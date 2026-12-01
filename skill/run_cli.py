@@ -24,6 +24,7 @@ from csrc_scraper_gui import (  # noqa: E402
     COMMON_BENCHMARKS,
     CSRCClient,
     DEFAULT_DATA_START_DATE,
+    ETF_SHEETS_START_DATE,
     _has_records_before_start,
     _match_date,
     _match_date_range,
@@ -245,14 +246,29 @@ def run_job(
         etf_end = end
 
     etf_theme_compare_base = None
-    if etf_full_history:
-        logger.info("ETF新主题：抓取全历史（较慢）...")
-        # 复用区间抓取自默认起点
-        etf_theme_compare_base = _fetch_date_range(
-            client, "progress", DEFAULT_DATA_START_DATE, datetime.now().strftime("%Y-%m-%d"), logger
-        )
-    else:
-        logger.info("跳过 ETF 全历史对比（更快）")
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    if mode == "progress":
+        if etf_full_history:
+            logger.info(
+                "ETF相关Sheet：抓取全历史（自 %s，较慢）...", DEFAULT_DATA_START_DATE
+            )
+            etf_theme_compare_base = _fetch_date_range(
+                client, "progress", DEFAULT_DATA_START_DATE, today_str, logger
+            )
+        elif start <= ETF_SHEETS_START_DATE and end >= today_str:
+            logger.info(
+                "主区间已覆盖 ETF Sheet 基线（%s 起），跳过额外抓取",
+                ETF_SHEETS_START_DATE,
+            )
+        else:
+            # 今日/短区间不含卡在「接收材料」(任务一) 的较早申请日；补拉 2026 起基线。
+            logger.info(
+                "ETF相关Sheet：抓取 %s 起基线（接收材料超期/新主题；约数秒）...",
+                ETF_SHEETS_START_DATE,
+            )
+            etf_theme_compare_base = _fetch_date_range(
+                client, "progress", ETF_SHEETS_START_DATE, today_str, logger
+            )
 
     benchmark_data = None
     if benches:
