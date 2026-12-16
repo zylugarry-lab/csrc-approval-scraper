@@ -12,7 +12,7 @@
   --warn: #8a4b08;
   --warn-bg: #f7e7d0;
   --radius: 12px;
-  --font: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font: "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
   --mono: "SF Mono", Menlo, Consolas, monospace;
 }
 

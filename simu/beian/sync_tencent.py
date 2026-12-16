@@ -78,6 +78,16 @@ def main():
                 for row in csv.reader(f):
                     ws.append(row)
     wb.save(OUT_XLSX)
+    # 生成浏览器快照，避免前端解析 xlsx
+    snap = subprocess.run(
+        [sys.executable, str(ROOT / "build_snapshot.py")],
+        capture_output=True,
+        text=True,
+    )
+    print(snap.stdout)
+    if snap.returncode != 0:
+        print(snap.stderr, file=sys.stderr)
+        raise SystemExit(snap.returncode or 1)
     meta = {
         "docs_url": DOC_URL,
         "docs_id": DOC_ID,

@@ -27,7 +27,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add simu/beian/data/filing.xlsx simu/beian/data/meta.json
+          git add simu/beian/data/filing.xlsx simu/beian/data/filing.json simu/beian/data/meta.json
           if git diff --staged --quiet; then
             echo "no data change"
           else

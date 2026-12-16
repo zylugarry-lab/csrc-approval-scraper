@@ -1,11 +1,12 @@
 const $ = (id) => document.getElementById(id);
 
-const DATA_URL = "./data/filing.xlsx";
+const DATA_URL = "./data/filing.json";
 const META_URL = "./data/meta.json";
 const DOCS_URL = "https://docs.qq.com/sheet/DS0ZwRnVRS1NURnF1";
 
-let workbook = null;
-let meta = { source: DATA_URL, synced_at: null, docs_url: DOCS_URL };
+let snapshot = null;
+let meta = { synced_at: null, docs_url: DOCS_URL };
+let runTimer = null;
 
 function fmtScale(n) {
   const x = Number(n) || 0;
@@ -23,13 +24,6 @@ function mondayOf(d = new Date()) {
   const day = (x.getUTCDay() + 6) % 7;
   x.setUTCDate(x.getUTCDate() - day);
   return x;
-}
-
-function defaultWeek() {
-  const start = mondayOf(new Date());
-  const end = new Date(start);
-  end.setUTCDate(start.getUTCDate() + 4);
-  return [BeianEngine.isoDate(start), BeianEngine.isoDate(end)];
 }
 
 function weekOffset(weeksAgo) {
@@ -58,64 +52,70 @@ function groupSpan(rows, key) {
   return counts;
 }
 
+function fillTable(body, foot, htmlBody, htmlFoot) {
+  // 一次写 innerHTML，避免逐行 append 触发多次回流
+  body.innerHTML = htmlBody;
+  foot.innerHTML = htmlFoot;
+}
+
 function renderEstablish(data) {
-  const body = $("tbodyEstablish");
-  const foot = $("tfootEstablish");
-  body.innerHTML = "";
-  foot.innerHTML = "";
   const spans = groupSpan(data.rows, "category");
   const seen = {};
+  let html = "";
   for (const r of data.rows) {
-    const tr = document.createElement("tr");
     let cat = "";
     if (!seen[r.category]) {
       seen[r.category] = true;
       cat = `<td rowspan="${spans[r.category]}">${r.category}</td>`;
     }
-    tr.innerHTML = `${cat}<td>${r.product_type}</td><td class="num">${r.count}</td><td class="num">${fmtScale(r.scale)}</td>`;
-    body.appendChild(tr);
+    html += `<tr>${cat}<td>${r.product_type}</td><td class="num">${r.count}</td><td class="num">${fmtScale(r.scale)}</td></tr>`;
   }
-  foot.innerHTML = `<tr><td>合计</td><td>-</td><td class="num">${data.total_count}</td><td class="num">${fmtScale(data.total_scale)}</td></tr>`;
+  fillTable(
+    $("tbodyEstablish"),
+    $("tfootEstablish"),
+    html,
+    `<tr><td>合计</td><td>-</td><td class="num">${data.total_count}</td><td class="num">${fmtScale(data.total_scale)}</td></tr>`
+  );
 }
 
 function renderChange(data) {
-  const body = $("tbodyChange");
-  const foot = $("tfootChange");
-  body.innerHTML = "";
-  foot.innerHTML = "";
   const spans = groupSpan(data.rows, "category");
   const seen = {};
+  let html = "";
   for (const r of data.rows) {
-    const tr = document.createElement("tr");
     let cat = "";
     if (!seen[r.category]) {
       seen[r.category] = true;
       cat = `<td rowspan="${spans[r.category]}">${r.category}</td>`;
     }
-    tr.innerHTML = `${cat}<td>${r.product_type}</td><td class="num">${r.count}</td>`;
-    body.appendChild(tr);
+    html += `<tr>${cat}<td>${r.product_type}</td><td class="num">${r.count}</td></tr>`;
   }
-  foot.innerHTML = `<tr><td>合计</td><td>-</td><td class="num">${data.total_count}</td></tr>`;
+  fillTable(
+    $("tbodyChange"),
+    $("tfootChange"),
+    html,
+    `<tr><td>合计</td><td>-</td><td class="num">${data.total_count}</td></tr>`
+  );
 }
 
 function renderEnding(data) {
-  const body = $("tbodyEnding");
-  const foot = $("tfootEnding");
-  body.innerHTML = "";
-  foot.innerHTML = "";
   const spans = groupSpan(data.rows, "category");
   const seen = {};
+  let html = "";
   for (const r of data.rows) {
-    const tr = document.createElement("tr");
     let cat = "";
     if (!seen[r.category]) {
       seen[r.category] = true;
       cat = `<td rowspan="${spans[r.category]}">${r.category}</td>`;
     }
-    tr.innerHTML = `${cat}<td>${r.kind}</td><td class="num">${r.count}</td>`;
-    body.appendChild(tr);
+    html += `<tr>${cat}<td>${r.kind}</td><td class="num">${r.count}</td></tr>`;
   }
-  foot.innerHTML = `<tr><td>合计</td><td>-</td><td class="num">${data.total_count}</td></tr>`;
+  fillTable(
+    $("tbodyEnding"),
+    $("tfootEnding"),
+    html,
+    `<tr><td>合计</td><td>-</td><td class="num">${data.total_count}</td></tr>`
+  );
 }
 
 function renderAlerts(data) {
@@ -126,34 +126,18 @@ function renderAlerts(data) {
   if (data.establish.missing_scale_count) {
     bits.push(`<div class="note warn">成立有 <strong>${data.establish.missing_scale_count}</strong> 只规模为空，数量已计入、规模按 0。</div>`);
   }
-  if (data.establish.skipped_count) {
-    bits.push(`<div class="note">成立侧跳过 ${data.establish.skipped_count} 条（失败/无序号等）。</div>`);
-  }
   $("alerts").innerHTML = bits.join("");
 
-  const ul = $("unmatchedList");
-  ul.innerHTML = "";
   const unmatched = data.change.unmatched || [];
-  if (!unmatched.length) ul.innerHTML = "<li>无</li>";
-  else {
-    for (const item of unmatched) {
-      const li = document.createElement("li");
-      li.textContent = `${item.category || "?"} · ${item.name || ""}（${item.reason}）`;
-      ul.appendChild(li);
-    }
-  }
+  $("unmatchedList").innerHTML = unmatched.length
+    ? unmatched.map((item) => `<li>${item.category || "?"} · ${item.name || ""}（${item.reason}）</li>`).join("")
+    : "<li>无</li>";
 
-  const cl = $("contentList");
-  cl.innerHTML = "";
-  const keys = Object.keys(data.content_breakdown || {});
-  if (!keys.length) cl.innerHTML = "<li>区间内无变更/终止/清算记录</li>";
-  else {
-    for (const k of keys.sort()) {
-      const li = document.createElement("li");
-      li.textContent = `${k}：${data.content_breakdown[k]} 条`;
-      cl.appendChild(li);
-    }
-  }
+  const breakdown = data.content_breakdown || {};
+  const keys = Object.keys(breakdown);
+  $("contentList").innerHTML = keys.length
+    ? keys.sort().map((k) => `<li>${k}：${breakdown[k]} 条</li>`).join("")
+    : "<li>区间内无变更/终止/清算记录</li>";
 }
 
 function updateTitles(m) {
@@ -161,12 +145,11 @@ function updateTitles(m) {
   $("titleEstablish").textContent = `${tag}成立备案汇总`;
   $("titleChange").textContent = `${tag}变更备案汇总`;
   $("titleEnding").textContent = `${tag}终止、清算备案汇总`;
-  const synced = meta.synced_at || "未知";
-  $("sourceMeta").innerHTML = `数据同步 <strong>${synced}</strong>`;
+  $("sourceMeta").innerHTML = `数据同步 <strong>${meta.synced_at || "-"}</strong>`;
 }
 
-function runSummary() {
-  if (!workbook) {
+function runSummaryNow() {
+  if (!snapshot) {
     setStatus($("runStatus"), "数据尚未加载", true);
     return;
   }
@@ -177,7 +160,8 @@ function runSummary() {
     return;
   }
   try {
-    const data = BeianEngine.summarizeWorkbook(workbook, {
+    const t0 = performance.now();
+    const data = BeianEngine.summarizeSnapshot(snapshot, {
       start,
       end,
       establishDateField: $("establishField").value,
@@ -189,50 +173,40 @@ function runSummary() {
     renderChange(data.change);
     renderEnding(data.ending);
     renderAlerts(data);
+    const ms = Math.round(performance.now() - t0);
     setStatus(
       $("runStatus"),
-      `完成 · 成立 ${data.establish.matched_rows} · 变更 ${data.change.matched_rows} · 终止清算 ${data.ending.matched_rows}`
+      `完成 ${ms}ms · 成立 ${data.establish.matched_rows} · 变更 ${data.change.matched_rows} · 终止清算 ${data.ending.matched_rows}`
     );
   } catch (e) {
     setStatus($("runStatus"), String(e.message || e), true);
   }
 }
 
-async function loadWorkbook(buffer) {
-  workbook = XLSX.read(buffer, { type: "array", cellDates: true });
-  runSummary();
+function runSummary() {
+  if (runTimer) clearTimeout(runTimer);
+  runTimer = setTimeout(runSummaryNow, 0);
 }
 
 async function loadFromRepo() {
-  setStatus($("sourceStatus"), "加载仓库数据…");
+  setStatus($("sourceStatus"), "加载中…");
   try {
-    const [bin, metaRes] = await Promise.all([
-      fetch(`${DATA_URL}?t=${Date.now()}`).then((r) => {
-        if (!r.ok) throw new Error(`filing.xlsx ${r.status}`);
-        return r.arrayBuffer();
-      }),
-      fetch(`${META_URL}?t=${Date.now()}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
+    const bust = `t=${Date.now()}`;
+    const [snapRes, metaRes] = await Promise.all([
+      fetch(`${DATA_URL}?${bust}`),
+      fetch(`${META_URL}?${bust}`).catch(() => null),
     ]);
-    if (metaRes) meta = { ...meta, ...metaRes };
-    await loadWorkbook(bin);
+    if (!snapRes.ok) throw new Error(`filing.json ${snapRes.status}`);
+    snapshot = await snapRes.json();
+    if (metaRes && metaRes.ok) {
+      meta = { ...meta, ...(await metaRes.json()) };
+    }
+    const c = snapshot.counts || {};
     setStatus(
       $("sourceStatus"),
-      `已加载同步数据 · sheets: ${(workbook.SheetNames || []).join(" / ")} · 同步于 ${meta.synced_at || "-"}`
+      `已加载 · 成立 ${c.establish || 0} 条 · 变更终止 ${c.change || 0} 条 · 同步于 ${meta.synced_at || "-"}`
     );
-  } catch (e) {
-    setStatus($("sourceStatus"), String(e.message || e), true);
-  }
-}
-
-async function loadUpload(file) {
-  setStatus($("sourceStatus"), `读取 ${file.name}…`);
-  try {
-    const buf = await file.arrayBuffer();
-    meta = { ...meta, source: file.name, synced_at: new Date().toISOString().slice(0, 19).replace("T", " ") };
-    await loadWorkbook(buf);
-    setStatus($("sourceStatus"), `已用本地上传：${file.name}（不会写回仓库，刷新后恢复同步数据）`);
+    runSummaryNow();
   } catch (e) {
     setStatus($("sourceStatus"), String(e.message || e), true);
   }
@@ -265,22 +239,16 @@ function bindPresets() {
 }
 
 function init() {
-  const [a, b] = defaultWeek();
+  const [a, b] = weekOffset(0);
   $("startDate").value = a;
   $("endDate").value = b;
   bindPresets();
-
   $("docsLink").href = DOCS_URL;
   $("btnRun").addEventListener("click", runSummary);
   $("btnReload").addEventListener("click", loadFromRepo);
-  $("fileInput").addEventListener("change", (e) => {
-    const f = e.target.files && e.target.files[0];
-    if (f) loadUpload(f);
-  });
   $("establishField").addEventListener("change", runSummary);
   $("changeField").addEventListener("change", runSummary);
   $("includeHost").addEventListener("change", runSummary);
-
   loadFromRepo();
 }
 
