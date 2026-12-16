@@ -1,0 +1,40 @@
+name: Sync beian from Tencent Docs
+
+on:
+  schedule:
+    - cron: "15 * * * *"   # every hour at :15 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install deps
+        run: pip install openpyxl certifi
+      - name: Pull Tencent Docs
+        id: pull
+        continue-on-error: true
+        run: python simu/beian/sync_tencent.py
+      - name: Commit if changed
+        if: steps.pull.outcome == 'success'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add simu/beian/data/filing.xlsx simu/beian/data/meta.json
+          if git diff --staged --quiet; then
+            echo "no data change"
+          else
+            git commit -m "chore(beian): sync filing data from Tencent Docs"
+            git push
+          fi
+      - name: Warn if not public
+        if: steps.pull.outcome != 'success'
+        run: |
+          echo "::warning::腾讯文档同步失败（多半是未对「获得链接的人可查看」开放）。看板仍使用仓库内上一份快照。"
