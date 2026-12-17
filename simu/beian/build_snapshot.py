@@ -14,6 +14,13 @@ ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 XLSX = DATA / "filing.xlsx"
 OUT = DATA / "filing.json"
+PTYPE_FILE = DATA / "ptype.json"
+SCALE_FALLBACKS = [
+    Path("/Users/luzhiyuan/Desktop/国泰海通/asset management/私募/产品备案/产品备案汇总.xlsx"),
+]
+HISTORY_FALLBACKS = [
+    Path("/Users/luzhiyuan/Desktop/国泰海通/asset management/私募/产品备案/备案记录表20261204.xlsx"),
+]
 
 PRODUCT_TYPES = {"固定收益类", "权益类", "混合类", "期货和衍生品类"}
 PTYPE_ALIAS = {
@@ -90,6 +97,82 @@ def type_cols(headers):
     return [i + 1 for i, h in enumerate(cleaned) if h == "类型"]
 
 
+def load_ptype_file() -> dict[str, str]:
+    if PTYPE_FILE.is_file():
+        raw = json.loads(PTYPE_FILE.read_text(encoding="utf-8"))
+        return {str(k): str(v) for k, v in raw.items() if v in PRODUCT_TYPES}
+    return {}
+
+
+def index_from_workbook(path: Path) -> dict[str, str]:
+    index: dict[str, str] = {}
+    wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+    for name in wb.sheetnames:
+        if not name.strip().startswith("成立备案"):
+            continue
+        ws = wb[name]
+        rows = ws.iter_rows(values_only=True)
+        try:
+            headers = list(next(rows))
+        except StopIteration:
+            continue
+        tcols = type_cols(headers)
+        ptype_c = tcols[1] if len(tcols) >= 2 else (tcols[0] if tcols and tcols[0] > 5 else None)
+        short_c = col_index(headers, "产品简称", "产品名称", default=3)
+        full_c = col_index(headers, "产品全称", default=9)
+        if not ptype_c:
+            continue
+        for row in rows:
+            def cell(c, row=row):
+                if c is None or c < 1 or c > len(row):
+                    return None
+                return row[c - 1]
+            pt = str(cell(ptype_c) or "").strip()
+            pt = PTYPE_ALIAS.get(pt, pt)
+            if pt not in PRODUCT_TYPES:
+                continue
+            for c in (short_c, full_c):
+                n = norm_name(cell(c))
+                if n and n not in index:
+                    index[n] = pt
+    wb.close()
+    return index
+
+
+def scale_lookup() -> dict[str, float]:
+    out: dict[str, float] = {}
+    for path in SCALE_FALLBACKS:
+        if not path.is_file():
+            continue
+        wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+        ws = wb[wb.sheetnames[0]]
+        rows = ws.iter_rows(values_only=True)
+        headers = [str(h or "").replace("\n", "").strip() for h in next(rows)]
+        try:
+            scale_i = headers.index("规模（万元）")
+        except ValueError:
+            wb.close()
+            continue
+        name_cols = []
+        for key in ("产品全称", "产品简称", "产品名称"):
+            if key in headers:
+                name_cols.append(headers.index(key))
+        for row in rows:
+            if scale_i >= len(row):
+                continue
+            sc = to_float(row[scale_i])
+            if sc is None:
+                continue
+            for i in name_cols:
+                if i < len(row):
+                    name = norm_name(row[i])
+                    if name:
+                        out[name] = sc
+        wb.close()
+        break
+    return out
+
+
 def build(path: Path = XLSX) -> dict:
     wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
     est_name = ch_name = None
@@ -108,7 +191,13 @@ def build(path: Path = XLSX) -> dict:
     if not est_name or not ch_name:
         raise SystemExit(f"缺少工作表: est={est_name} ch={ch_name}")
 
-    ptype_index: dict[str, str] = {}
+    ptype_index: dict[str, str] = load_ptype_file()
+    for hist in HISTORY_FALLBACKS:
+        if hist.is_file():
+            for k, v in index_from_workbook(hist).items():
+                ptype_index.setdefault(k, v)
+            break
+    scales = scale_lookup()
     establish = []
 
     ws = wb[est_name]
@@ -157,6 +246,10 @@ def build(path: Path = XLSX) -> dict:
             yi = to_float(cell(scale_yi_c))
             if yi:
                 scale = yi * 10000
+        if scale is None:
+            scale = scales.get(norm_name(short))
+            if scale is None:
+                scale = scales.get(norm_name(full))
         item = {
             "c": cat,
             "p": pt,
@@ -229,6 +322,13 @@ def build(path: Path = XLSX) -> dict:
 
 def main():
     DATA.mkdir(parents=True, exist_ok=True)
+    # 若本地有历史成立表，刷新产品类型索引，供变更圈图使用
+    for hist in HISTORY_FALLBACKS:
+        if hist.is_file():
+            idx = index_from_workbook(hist)
+            PTYPE_FILE.write_text(json.dumps(idx, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            print(f"wrote {PTYPE_FILE} keys={len(idx)}")
+            break
     snap = build(XLSX)
     # compact separators
     text = json.dumps(snap, ensure_ascii=False, separators=(",", ":"))

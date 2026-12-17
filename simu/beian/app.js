@@ -145,6 +145,9 @@ function updateTitles(m) {
   $("titleEstablish").textContent = `${tag}成立备案汇总`;
   $("titleChange").textContent = `${tag}变更备案汇总`;
   $("titleEnding").textContent = `${tag}终止、清算备案汇总`;
+  $("chartTitleEstablish").textContent = `${tag}成立备案构成`;
+  $("chartTitleChange").textContent = `${tag}变更备案构成`;
+  $("chartTitleEnding").textContent = `${tag}终止、清算构成`;
   $("sourceMeta").innerHTML = `数据同步 <strong>${meta.synced_at || "-"}</strong>`;
 }
 
@@ -172,6 +175,9 @@ function runSummaryNow() {
     renderEstablish(data.establish);
     renderChange(data.change);
     renderEnding(data.ending);
+    BeianCharts.renderEstablishChart($("chartEstablish"), data.establish);
+    BeianCharts.renderTypeChart($("chartChange"), data.change, `${data.change.total_count}只`);
+    BeianCharts.renderEndingChart($("chartEnding"), data.ending);
     renderAlerts(data);
     const ms = Math.round(performance.now() - t0);
     setStatus(
