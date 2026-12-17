@@ -9,9 +9,10 @@ let meta = { synced_at: null, docs_url: DOCS_URL };
 let runTimer = null;
 
 function fmtScale(n) {
-  const x = Number(n) || 0;
-  if (Number.isInteger(x)) return x.toLocaleString("zh-CN");
-  return x.toLocaleString("zh-CN", { maximumFractionDigits: 4 });
+  // 底层存万元，展示亿元
+  const yi = (Number(n) || 0) / 10000;
+  if (Math.abs(yi) < 0.00005) return "0";
+  return yi.toLocaleString("zh-CN", { maximumFractionDigits: 4 });
 }
 
 function setStatus(el, text, isError = false) {

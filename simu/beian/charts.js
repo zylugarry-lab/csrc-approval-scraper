@@ -1,13 +1,14 @@
 /* 同心圈图：纯 SVG，无外部图表库 */
 (function () {
-  const CAT_COLOR = { 集合: "#1b6b7a", 单一: "#c17a3a" };
+  // 高对比度色板
+  const CAT_COLOR = { 集合: "#0B6E7A", 单一: "#D35400" };
   const TYPE_COLOR = {
-    固定收益类: "#3d7a55",
-    权益类: "#c45c4a",
-    混合类: "#3f5f8a",
-    期货和衍生品类: "#7a5d96",
-    终止: "#9a4545",
-    清算: "#4d6d7a",
+    固定收益类: "#148C3C",
+    权益类: "#C62828",
+    混合类: "#1A56DB",
+    期货和衍生品类: "#7C3AED",
+    终止: "#B42318",
+    清算: "#026AA2",
   };
 
   function polar(cx, cy, r, a) {
@@ -42,10 +43,22 @@
   }
 
   function colorOf(label) {
-    return CAT_COLOR[label] || TYPE_COLOR[label] || "#8a8175";
+    return CAT_COLOR[label] || TYPE_COLOR[label] || "#6B7280";
+  }
+
+  function wanToYi(n) {
+    return (Number(n) || 0) / 10000;
+  }
+
+  function fmtYi(n) {
+    const x = wanToYi(n);
+    if (Math.abs(x) < 0.00005) return "0";
+    const s = x.toFixed(2);
+    return s.replace(/\.?0+$/, "") || "0";
   }
 
   function fmt(n, unit) {
+    if (unit === "亿") return `${fmtYi(n)}亿`;
     const x = Number(n) || 0;
     const s = Number.isInteger(x) ? String(x) : x.toFixed(2);
     return unit ? `${s}${unit}` : s;
@@ -64,7 +77,7 @@
       p.setAttribute("cy", cy);
       p.setAttribute("r", (r0 + r1) / 2);
       p.setAttribute("fill", "none");
-      p.setAttribute("stroke", "#e4ddd0");
+      p.setAttribute("stroke", "#d7d0c4");
       p.setAttribute("stroke-width", String(r1 - r0));
       svg.appendChild(p);
       return;
@@ -76,7 +89,7 @@
       path.setAttribute("d", arcPath(cx, cy, r0, r1, angle, angle + sweep));
       path.setAttribute("fill", colorOf(it.label));
       path.setAttribute("stroke", "#fffdf8");
-      path.setAttribute("stroke-width", "1.5");
+      path.setAttribute("stroke-width", "2");
       const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
       title.textContent = `${it.label} ${fmt(it.value, unit)}`;
       path.appendChild(title);
@@ -100,7 +113,22 @@
       .join("");
   }
 
-  function drawSunburst(host, rings, centerText) {
+  function drawCenter(svg, cx, cy, lines) {
+    const list = Array.isArray(lines) ? lines.filter(Boolean) : [lines];
+    if (!list.length) return;
+    const startY = cy - ((list.length - 1) * 14) / 2 + 4;
+    list.forEach((line, i) => {
+      const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      text.setAttribute("x", cx);
+      text.setAttribute("y", startY + i * 14);
+      text.setAttribute("text-anchor", "middle");
+      text.setAttribute("class", i === 0 ? "chart-center" : "chart-center-sub");
+      text.textContent = line;
+      svg.appendChild(text);
+    });
+  }
+
+  function drawSunburst(host, rings, centerLines) {
     host.innerHTML = "";
     const wrap = document.createElement("div");
     wrap.className = "chart-wrap";
@@ -115,17 +143,16 @@
     svg.setAttribute("role", "img");
 
     const n = rings.length;
-    // rings[0] 最内圈；半径由内到外
     const bands =
       n === 3
         ? [
-            [28, 50],
-            [52, 76],
-            [78, 104],
+            [30, 52],
+            [54, 78],
+            [80, 104],
           ]
         : [
-            [30, 60],
-            [62, 104],
+            [32, 62],
+            [64, 104],
           ];
 
     for (let i = n - 1; i >= 0; i--) {
@@ -136,17 +163,11 @@
     const hole = document.createElementNS("http://www.w3.org/2000/svg", "circle");
     hole.setAttribute("cx", cx);
     hole.setAttribute("cy", cy);
-    hole.setAttribute("r", n === 3 ? 26 : 28);
+    hole.setAttribute("r", n === 3 ? 28 : 30);
     hole.setAttribute("fill", "#fffdf8");
     svg.appendChild(hole);
 
-    const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    text.setAttribute("x", cx);
-    text.setAttribute("y", cy + 4);
-    text.setAttribute("text-anchor", "middle");
-    text.setAttribute("class", "chart-center");
-    text.textContent = centerText || "";
-    svg.appendChild(text);
+    drawCenter(svg, cx, cy, centerLines);
 
     wrap.appendChild(svg);
     const legend = document.createElement("div");
@@ -190,14 +211,14 @@
         },
         {
           name: "类型规模",
-          unit: "万",
+          unit: "亿",
           items: ["固定收益类", "权益类", "混合类", "期货和衍生品类"].map((t) => ({
             label: t,
             value: scaleByType[t] || 0,
           })),
         },
       ],
-      `${data.total_count}只`
+      [`${data.total_count}只`, `${fmtYi(data.total_scale)}亿`]
     );
   }
 
@@ -255,5 +276,5 @@
     );
   }
 
-  window.BeianCharts = { renderEstablishChart, renderTypeChart, renderEndingChart };
+  window.BeianCharts = { renderEstablishChart, renderTypeChart, renderEndingChart, wanToYi, fmtYi };
 })();

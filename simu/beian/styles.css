@@ -195,8 +195,15 @@ input[type="text"] {
 }
 
 .chart-center {
-  fill: #1f2933;
+  fill: #111827;
   font-size: 13px;
+  font-weight: 700;
+  font-family: var(--font);
+}
+
+.chart-center-sub {
+  fill: #0B6E7A;
+  font-size: 12px;
   font-weight: 700;
   font-family: var(--font);
 }
