@@ -138,8 +138,8 @@
         <button type="button" class="quiet" id="btnCommon">常用对标</button>
         <button type="button" class="quiet" id="btnClear">清空</button>
       </div>
-      <label class="field">ETF 新主题</label>
-      <label class="chip"><input type="checkbox" id="etfFull" /> ETF 新主题抓全历史（很慢）</label>
+      <label class="field">ETF 相关 Sheet</label>
+      <label class="chip"><input type="checkbox" id="etfFull" /> 再抓 2024 全历史（很慢；默认已含 2026 起基线，含接收材料超期）</label>
       <div class="actions">
         <button type="button" class="go" id="btnDaily">生成 Excel</button>
       </div>
@@ -163,7 +163,7 @@
       </div>
       <p class="status" id="statusPeriod"></p>
     </section>
-    <p class="note">点生成后请留在这个页面，文件会直接下载。Windows 上用 Excel 或 WPS 打开即可。长区间和 ETF 全历史会多等几分钟。</p>
+    <p class="note">点生成后请留在这个页面，文件会直接下载。Windows 上用 Excel 或 WPS 打开即可。日常导出已自动带 2026 起 ETF 基线（含接收材料超期）；勾选 2024 全历史会更久。</p>
   </div>
   <script>
     const INSTITUTIONS = ["万家", "东方红", "东财基金", "中欧", "中金", "中银", "中银国际", "交银施罗德", "人保资产", "信达澳亚", "兴业", "兴证全球", "创金合信", "前海开源", "华夏", "华安", "华宝", "华泰柏瑞", "华泰资管", "南方", "博时", "嘉实", "国寿安保", "国投瑞银", "国泰基金", "大成", "天弘", "富国", "工银瑞信", "平安", "广发", "建信", "招商", "易方达", "景顺长城", "民生加银", "永赢", "汇添富", "泰康", "浦银安盛", "海富通", "财通基金", "财通资管", "银华", "银河", "长信", "长城", "鹏华"];
