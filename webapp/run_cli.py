@@ -41,8 +41,8 @@ from csrc_scraper_gui import (  # noqa: E402
 
 # CLI 加速参数（接口实测支持 pageSize=1000）
 CLI_PAGE_SIZE = 1000
-CLI_DELAY = 0.05
-CLI_WORKERS = 5
+CLI_DELAY = 0.0
+CLI_WORKERS = 8
 
 
 def _setup_logger() -> logging.Logger:
@@ -238,47 +238,58 @@ def run_job(
     )
     t0 = time.time()
     client = CSRCClient(delay=CLI_DELAY)
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    etf_end = end if kind == "range" else start
+    etf_theme_compare_base = None
 
-    if kind in ("today", "yesterday", "single"):
-        data = _fetch_daily(client, mode, start, logger)
-        etf_end = start
+    if mode == "progress":
+        # 主区间与 ETF Sheet 基线合并为一次拉取，避免短区间先拉一遍、基线再拉一遍。
+        if etf_full_history:
+            bl_start, bl_end = DEFAULT_DATA_START_DATE, today_str
+        else:
+            bl_start, bl_end = ETF_SHEETS_START_DATE, today_str
+
+        def _covers(outer_s: str, outer_e: str, inner_s: str, inner_e: str) -> bool:
+            return outer_s <= inner_s and outer_e >= inner_e
+
+        if _covers(start, end, bl_start, bl_end):
+            logger.info("主区间已覆盖 ETF 基线，一次拉取 %s～%s", start, end)
+            pool = _fetch_date_range(client, mode, start, end, logger)
+            data = pool
+            etf_theme_compare_base = [
+                r for r in pool if _match_date_range(r, mode, bl_start, bl_end)
+            ]
+        elif _covers(bl_start, bl_end, start, end):
+            logger.info(
+                "一次拉取 ETF 基线 %s～%s，再裁出主区间 %s～%s",
+                bl_start,
+                bl_end,
+                start,
+                end,
+            )
+            pool = _fetch_date_range(client, mode, bl_start, bl_end, logger)
+            etf_theme_compare_base = pool
+            data = [r for r in pool if _match_date_range(r, mode, start, end)]
+        else:
+            fetch_start, fetch_end = min(start, bl_start), max(end, bl_end)
+            logger.info(
+                "主区间与 ETF 基线取并集一次拉取 %s～%s", fetch_start, fetch_end
+            )
+            pool = _fetch_date_range(client, mode, fetch_start, fetch_end, logger)
+            data = [r for r in pool if _match_date_range(r, mode, start, end)]
+            etf_theme_compare_base = [
+                r for r in pool if _match_date_range(r, mode, bl_start, bl_end)
+            ]
+    elif kind in ("today", "yesterday", "single"):
+        # 单日也走并发翻页（与区间相同实现）
+        data = _fetch_date_range(client, mode, start, end, logger)
     else:
         data = _fetch_date_range(client, mode, start, end, logger)
-        etf_end = end
 
-    etf_theme_compare_base = None
-    today_str = datetime.now().strftime("%Y-%m-%d")
-    if mode == "progress":
-        if etf_full_history:
-            logger.info(
-                "ETF相关Sheet：抓取全历史（自 %s，较慢）...", DEFAULT_DATA_START_DATE
-            )
-            etf_theme_compare_base = _fetch_date_range(
-                client, "progress", DEFAULT_DATA_START_DATE, today_str, logger
-            )
-        elif start <= ETF_SHEETS_START_DATE and end >= today_str:
-            logger.info(
-                "主区间已覆盖 ETF Sheet 基线（%s 起），跳过额外抓取",
-                ETF_SHEETS_START_DATE,
-            )
-        else:
-            # 今日/短区间不含卡在「接收材料」(任务一) 的较早申请日；补拉 2026 起基线。
-            logger.info(
-                "ETF相关Sheet：抓取 %s 起基线（接收材料超期/新主题；约数秒）...",
-                ETF_SHEETS_START_DATE,
-            )
-            etf_theme_compare_base = _fetch_date_range(
-                client, "progress", ETF_SHEETS_START_DATE, today_str, logger
-            )
-
-    benchmark_data = None
+    # 对标与主区间一致：复用已拉数据，禁止再打一遍接口
+    benchmark_data = list(data) if benches else None
     if benches:
-        # 对标与主区间一致，避免默默从 2024 翻到现在
-        logger.info("对标机构按主区间 %s~%s 抓取: %s", start, end, ", ".join(benches))
-        if start == end:
-            benchmark_data = _fetch_daily(client, mode, start, logger)
-        else:
-            benchmark_data = _fetch_date_range(client, mode, start, end, logger)
+        logger.info("对标机构复用主区间数据: %s", ", ".join(benches))
 
     if fund_type and fund_type != "全部":
         data = [r for r in data if r.get("fund_type") == fund_type]
