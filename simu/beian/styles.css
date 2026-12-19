@@ -291,6 +291,28 @@ tfoot td {
   font-weight: 700;
 }
 
+.hint {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+textarea#noticeInput {
+  width: 100%;
+  min-height: 140px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  resize: vertical;
+  background: #fff;
+}
+
+.preview { margin-top: 12px; }
+.preview td:first-child { width: 28%; color: var(--muted); }
+.preview ul { margin: 8px 0 0; padding-left: 18px; color: var(--warn); font-size: 12px; }
+
 .note {
   margin-top: 12px;
   padding: 12px 14px;

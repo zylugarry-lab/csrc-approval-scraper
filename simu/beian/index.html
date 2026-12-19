@@ -117,6 +117,24 @@
         </article>
       </section>
 
+      <section class="panel">
+        <h2>发行通知识别（预览）</h2>
+        <p class="hint">把发行通知文字贴进来。只识别并预览，不会写入腾讯文档。集合委托人记为 -，单一写委托人姓名。</p>
+        <textarea id="noticeInput" rows="8" placeholder="粘贴发行通知全文…"></textarea>
+        <div class="row" style="margin-top: 10px">
+          <button class="btn" id="btnParse" type="button">识别字段</button>
+          <button class="btn secondary" id="btnClearNotice" type="button">清空</button>
+        </div>
+        <div class="status" id="parseStatus"></div>
+        <div id="parsePreview" class="preview" hidden>
+          <table>
+            <thead><tr><th>字段</th><th>识别结果</th></tr></thead>
+            <tbody id="parseBody"></tbody>
+          </table>
+          <ul id="parseNotes"></ul>
+        </div>
+      </section>
+
       <div id="alerts"></div>
       <section class="details">
         <div class="panel">
@@ -133,6 +151,7 @@
         数据由仓库定时从腾讯文档生成轻量 JSON。打开页面不再解析 Excel，Windows 上会轻很多。
       </p>
     </div>
+    <script src="./parse-notice.js" defer></script>
     <script src="./engine.js" defer></script>
     <script src="./charts.js" defer></script>
     <script src="./app.js" defer></script>

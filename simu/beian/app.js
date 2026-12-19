@@ -256,7 +256,36 @@ function init() {
   $("establishField").addEventListener("change", runSummary);
   $("changeField").addEventListener("change", runSummary);
   $("includeHost").addEventListener("change", runSummary);
+  $("btnParse").addEventListener("click", previewNotice);
+  $("btnClearNotice").addEventListener("click", () => {
+    $("noticeInput").value = "";
+    $("parsePreview").hidden = true;
+    setStatus($("parseStatus"), "");
+  });
   loadFromRepo();
+}
+
+function previewNotice() {
+  const text = $("noticeInput").value.trim();
+  if (!text) {
+    setStatus($("parseStatus"), "请先粘贴发行通知文字", true);
+    return;
+  }
+  const { row, notes, missing } = NoticeParser.parseNotice(text);
+  const order = [
+    "类型", "产品简称", "产品全称", "发行第一天", "发行最后一天", "成立时间", "提交日期",
+    "备案截至时间", "月份", "规模（万元）", "产品类型", "投资部门", "投资经理", "市场部门",
+    "客户经理", "委托人", "代销机构", "托管行", "产品经理", "投资策略", "成立规则", "产品代码",
+  ];
+  $("parseBody").innerHTML = order
+    .map((k) => `<tr><td>${k}</td><td>${row[k] || "—"}</td></tr>`)
+    .join("");
+  const extra = [];
+  if (missing.length) extra.push(`未识别：${missing.join("、")}`);
+  extra.push(...notes);
+  $("parseNotes").innerHTML = extra.map((x) => `<li>${x}</li>`).join("");
+  $("parsePreview").hidden = false;
+  setStatus($("parseStatus"), "已识别，仅预览，未写入文档");
 }
 
 init();
