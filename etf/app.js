@@ -184,6 +184,7 @@ async function generate() {
   tableWrap.classList.add("hidden");
   summaryEl.textContent = "";
   resultRows = [];
+  marketFilter = "全部";
   const notes = [];
   try {
     setStatus("正在读取清单…");
@@ -205,6 +206,7 @@ async function generate() {
       }
     }
     let szOk = 0;
+    const szNames = {};
     for (const code of SZ_CODES) {
       const [before, after] = await Promise.all([loadSz(code, prev), loadSz(code, day)]);
       if (!before || !after) {
@@ -212,8 +214,9 @@ async function generate() {
         continue;
       }
       szOk += 1;
+      szNames[code] = after.name || before.name;
       for (const change of diffHoldings(before.holdings, after.holdings)) {
-        resultRows.push({ market: "深市", fund: code, fundName: after.name || before.name, ...change });
+        resultRows.push({ market: "深市", fund: code, fundName: szNames[code], ...change });
       }
     }
     const unchanged = [];
@@ -225,7 +228,9 @@ async function generate() {
     }
     if (szOk) {
       for (const code of SZ_CODES) {
-        if (!seen.has(code) && !notes.some((note) => note.includes(code))) unchanged.push(code);
+        if (!seen.has(code) && !notes.some((note) => note.includes(code))) {
+          unchanged.push(szNames[code] ? `${code} ${szNames[code]}` : code);
+        }
       }
     }
     summaryEl.innerHTML = `
