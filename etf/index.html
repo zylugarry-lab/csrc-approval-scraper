@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ETF</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1f2933;
+      --muted: #62707c;
+      --line: #e4ddd0;
+      --accent: #0b57d0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 40px 20px 72px; }
+    a.back { color: var(--accent); font-weight: 700; text-decoration: none; font-size: 0.88rem; }
+    h1 { margin: 18px 0 8px; font-size: 1.8rem; }
+    .sub { margin: 0 0 18px; color: var(--muted); line-height: 1.65; }
+    .card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 20px;
+    }
+    label.field { display: block; margin: 0 0 6px; font-weight: 700; font-size: 0.92rem; }
+    .dates { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; }
+    input[type="date"] {
+      font: inherit;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 8px 10px;
+      background: #fff;
+      color: var(--ink);
+    }
+    button.go, button.quiet {
+      font: inherit;
+      cursor: pointer;
+      border-radius: 10px;
+      padding: 9px 14px;
+    }
+    button.go { border: 0; background: var(--accent); color: #fff; font-weight: 700; }
+    button.go:disabled { opacity: 0.55; cursor: wait; }
+    button.quiet { border: 1px solid var(--line); background: #fff; color: var(--ink); }
+    .status { margin: 14px 0 0; color: var(--muted); line-height: 1.6; }
+    .status.err { color: #9b2c2c; }
+    .summary { margin-top: 16px; line-height: 1.7; }
+    .toolbar { display: flex; gap: 8px; margin: 16px 0 10px; flex-wrap: wrap; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; background: #fff; }
+    th, td { border-bottom: 1px solid var(--line); padding: 7px 8px; text-align: left; white-space: nowrap; }
+    th { background: #f7f3ea; position: sticky; top: 0; }
+    .table-wrap { overflow: auto; max-height: 560px; border: 1px solid var(--line); border-radius: 12px; }
+    .tag-新进 { color: #0f7a45; font-weight: 700; }
+    .tag-调出 { color: #9b2c2c; font-weight: 700; }
+    .tag-加仓 { color: #0b57d0; }
+    .tag-减仓 { color: #9a6700; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <a class="back" href="../">返回工具入口</a>
+    <h1>ETF</h1>
+    <p class="sub">选生成日期和对比日期，生成主动 ETF 申购赎回清单的持股增减。股数是一个最小申赎单位里的数量。深市按所选日期向交易所取清单；沪市公开页面只保留最新一份，所以沪市只能生成已经存档的日期。</p>
+    <div class="card">
+      <div class="dates">
+        <div>
+          <label class="field" for="day">生成日期</label>
+          <input id="day" type="date" />
+        </div>
+        <div>
+          <label class="field" for="prev">对比日期</label>
+          <input id="prev" type="date" />
+        </div>
+        <button class="go" id="run" type="button">生成</button>
+        <button class="quiet hidden" id="download" type="button">下载 Excel</button>
+      </div>
+      <p class="status" id="status">正在读取已存档的沪市日期…</p>
+    </div>
+    <div class="summary" id="summary"></div>
+    <div class="toolbar hidden" id="toolbar">
+      <button class="quiet" type="button" data-market="全部">全部</button>
+      <button class="quiet" type="button" data-market="沪市">沪市</button>
+      <button class="quiet" type="button" data-market="深市">深市</button>
+    </div>
+    <div class="table-wrap hidden" id="tableWrap">
+      <table>
+        <thead>
+          <tr>
+            <th>市场</th>
+            <th>基金代码</th>
+            <th>基金简称</th>
+            <th>变动</th>
+            <th>股票代码</th>
+            <th>股票名称</th>
+            <th id="prevHead">对比日股数</th>
+            <th id="dayHead">生成日股数</th>
+            <th>变动股数</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

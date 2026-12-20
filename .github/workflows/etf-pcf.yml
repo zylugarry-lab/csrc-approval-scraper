@@ -1,0 +1,52 @@
+name: 存档主动ETF清单
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "20 1 * * 1-5"
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: etf-pcf
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 下载当日沪市清单
+        run: |
+          pip install requests
+          python etf/archive_pcf.py
+
+      - name: 提交存档
+        id: commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add etf/data
+          if git diff --cached --quiet; then
+            echo "changed=0" >> "$GITHUB_OUTPUT"
+          else
+            git commit -m "Archive active ETF PCF"
+            git push
+            echo "changed=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.commit.outputs.changed == '1'
+        with:
+          path: .
+
+      - uses: actions/deploy-pages@v4
+        if: steps.commit.outputs.changed == '1'
