@@ -112,7 +112,7 @@ function diffHoldings(previous, today) {
 }
 
 async function loadSse(code, day) {
-  const response = await fetch(`data/沪市/${day}/ssepcf_${code}_${day}.xml`);
+  const response = await fetch(`../data/沪市/${day}/ssepcf_${code}_${day}.xml`);
   if (!response.ok) return null;
   return parseSse(await response.text());
 }
@@ -252,7 +252,7 @@ async function generate() {
 
 async function boot() {
   try {
-    const response = await fetch("data/manifest.json");
+    const response = await fetch("../data/manifest.json");
     if (response.ok) manifest = await response.json();
   } catch (error) {
     manifest = { sseDates: [] };
