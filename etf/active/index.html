@@ -55,6 +55,7 @@
     button.go:disabled { opacity: 0.55; cursor: wait; }
     button.quiet { border: 1px solid var(--line); background: #fff; color: var(--ink); }
     .status { margin: 14px 0 0; color: var(--muted); line-height: 1.6; }
+    .status:empty { display: none; }
     .status.err { color: #9b2c2c; }
     .summary { margin-top: 16px; line-height: 1.7; }
     .toolbar { display: flex; gap: 8px; margin: 16px 0 10px; flex-wrap: wrap; }
@@ -73,7 +74,7 @@
   <div class="wrap">
     <a class="back" href="../">返回 ETF</a>
     <h1>主动ETF</h1>
-    <p class="sub">选生成日期和对比日期，生成主动 ETF 申购赎回清单的持股增减。股数是一个最小申赎单位里的数量。深市按所选日期向交易所取清单；沪市公开页面只保留最新一份，所以沪市只能生成已经存档的日期。</p>
+    <p class="sub">自选日期，对比主动 ETF 持股变动。</p>
     <div class="card">
       <div class="dates">
         <div>
@@ -87,7 +88,7 @@
         <button class="go" id="run" type="button">生成</button>
         <button class="quiet hidden" id="download" type="button">下载 Excel</button>
       </div>
-      <p class="status" id="status">正在读取已存档的沪市日期…</p>
+      <p class="status" id="status"></p>
     </div>
     <div class="summary" id="summary"></div>
     <div class="toolbar hidden" id="toolbar">

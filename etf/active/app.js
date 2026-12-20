@@ -242,7 +242,7 @@ async function generate() {
     toolbar.classList.remove("hidden");
     tableWrap.classList.remove("hidden");
     downloadBtn.classList.remove("hidden");
-    setStatus(`已生成。沪市存档日期：${manifest.sseDates.join("、") || "暂无"}。`);
+    setStatus("");
   } catch (error) {
     setStatus(`生成失败：${error.message || error}`, true);
   } finally {
@@ -261,8 +261,7 @@ async function boot() {
   dayInput.value = iso(latest);
   const archivedBefore = [...manifest.sseDates].reverse().find((item) => item < latest);
   prevInput.value = iso(archivedBefore || shiftWeekday(latest, -1));
-  const archived = manifest.sseDates.length ? manifest.sseDates.join("、") : "暂无";
-  setStatus(`沪市已存档：${archived}。深市可以选任意已公布清单的交易日。`);
+  setStatus("");
 }
 
 runBtn.addEventListener("click", generate);
