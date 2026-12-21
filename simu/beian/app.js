@@ -171,6 +171,7 @@ function runSummaryNow() {
       end,
       establishDateField: $("establishField").value,
       changeDateField: $("changeField").value,
+      endingDateField: $("endingField").value,
       includeHostChange: $("includeHost").checked,
     });
     updateTitles(data.meta);
@@ -231,6 +232,13 @@ async function loadFromRepo(forceSync = false) {
   }
 }
 
+function syncDateFieldsBySpan(start, end) {
+  if (!start || !end) return;
+  const days = Math.round((new Date(end) - new Date(start)) / 86400000) + 1;
+  $("changeField").value = "生效时间";
+  $("endingField").value = days <= 7 ? "提交日期" : "生效时间";
+}
+
 function bindPresets() {
   const box = $("presets");
   const items = [
@@ -249,6 +257,7 @@ function bindPresets() {
       const [a, b] = fn();
       $("startDate").value = a;
       $("endDate").value = b;
+      syncDateFieldsBySpan(a, b);
       [...box.querySelectorAll(".chip")].forEach((c) => c.classList.remove("active"));
       btn.classList.add("active");
       runSummary();
@@ -261,12 +270,20 @@ function init() {
   const [a, b] = weekOffset(0);
   $("startDate").value = a;
   $("endDate").value = b;
+  syncDateFieldsBySpan(a, b);
   bindPresets();
   $("docsLink").href = DOCS_URL;
   $("btnRun").addEventListener("click", runSummary);
   $("btnReload").addEventListener("click", () => loadFromRepo(true));
+  const onDateChange = () => {
+    syncDateFieldsBySpan($("startDate").value, $("endDate").value);
+    runSummary();
+  };
+  $("startDate").addEventListener("change", onDateChange);
+  $("endDate").addEventListener("change", onDateChange);
   $("establishField").addEventListener("change", runSummary);
   $("changeField").addEventListener("change", runSummary);
+  $("endingField").addEventListener("change", runSummary);
   $("includeHost").addEventListener("change", runSummary);
   $("btnParse").addEventListener("click", previewNotice);
   $("btnClearNotice").addEventListener("click", () => {
