@@ -85,6 +85,8 @@ tr.ours td { background: var(--gold); font-weight: 600; }
 tr.ours td.name { background: var(--gold); }
 tr.beta td { background: var(--beta); font-weight: 650; }
 tr.beta td.name { background: var(--beta); }
+tr.alpha td { background: #eef3ea; font-weight: 650; }
+tr.alpha td.name { background: #eef3ea; }
 .empty {
   margin: 48px auto;
   max-width: 520px;
