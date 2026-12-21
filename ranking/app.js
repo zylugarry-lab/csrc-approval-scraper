@@ -13,6 +13,71 @@ function dataset() {
   return window.RANKING.datasets.find((d) => d.year === state.year && d.period === state.period);
 }
 
+function isNumeric(v) {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
+function numericValues(rows, key, idx) {
+  return rows.map((r) => r[key][idx]).filter(isNumeric);
+}
+
+function mean(vals) {
+  if (!vals.length) return null;
+  return vals.reduce((sum, v) => sum + v, 0) / vals.length;
+}
+
+function topMean(vals, n) {
+  if (!vals.length) return null;
+  const ranked = vals.slice().sort((a, b) => b - a);
+  return mean(ranked.slice(0, Math.min(n, ranked.length)));
+}
+
+function columnStats(rows, key, idx) {
+  const vals = numericValues(rows, key, idx);
+  return {
+    beta: mean(vals),
+    top15: topMean(vals, 15),
+    top20: topMean(vals, 20),
+  };
+}
+
+function summaries(data) {
+  const beta = {};
+  const top15 = {};
+  const top20 = {};
+  for (const [key] of GROUPS) {
+    const ncols = data.rows[0][key].length;
+    beta[key] = [];
+    top15[key] = [];
+    top20[key] = [];
+    for (let idx = 0; idx < ncols; idx += 1) {
+      const stats = columnStats(data.rows, key, idx);
+      beta[key].push(stats.beta);
+      top15[key].push(stats.top15);
+      top20[key].push(stats.top20);
+    }
+  }
+  const ours = data.rows.find((r) => r.ours);
+  const alpha = (base) => {
+    const out = {};
+    for (const [key] of GROUPS) {
+      out[key] = base[key].map((v, idx) => {
+        const mine = ours ? ours[key][idx] : null;
+        return isNumeric(mine) && isNumeric(v) ? mine - v : null;
+      });
+    }
+    return out;
+  };
+  return {
+    beta,
+    top15,
+    top20,
+    alphaBeta: alpha(beta),
+    alphaTop15: alpha(top15),
+    alphaTop20: alpha(top20),
+  };
+}
+
 function fmt(v, growth) {
   if (v === "/" ) return { text: "/", cls: "slash" };
   if (v === null || v === undefined || Number.isNaN(v)) return { text: "", cls: "" };
@@ -24,6 +89,12 @@ function fmt(v, growth) {
 function cell(v, growth) {
   const f = fmt(v, growth);
   return `<td class="num ${f.cls}">${f.text}</td>`;
+}
+
+function summaryRow(name, series, cls) {
+  return `<tr class="${cls}"><td class="name">${name}</td>${
+    GROUPS.map(([key]) => series[key].map((v, idx) => cell(v, idx >= 2)).join("")).join("")
+  }</tr>`;
 }
 
 function renderControls() {
@@ -74,10 +145,16 @@ function render() {
     const tds = GROUPS.map(([key]) => r[key].map((v, idx) => cell(v, idx >= 2)).join("")).join("");
     return `<tr class="${cls}"><td class="name">${r.name}</td>${tds}</tr>`;
   }).join("");
-  const beta = `<tr class="beta"><td class="name">行业β</td>${
-    GROUPS.map(([key]) => data.beta[key].map((v, idx) => cell(v, idx >= 2)).join("")).join("")
-  }</tr>`;
-  document.getElementById("body").innerHTML = html + (q ? "" : beta);
+  const stats = summaries(data);
+  const footer = [
+    summaryRow("行业β", stats.beta, "beta"),
+    summaryRow("前15平均", stats.top15, "beta"),
+    summaryRow("前20平均", stats.top20, "beta"),
+    summaryRow("国泰海通−行业β", stats.alphaBeta, "alpha"),
+    summaryRow("国泰海通−前15平均", stats.alphaTop15, "alpha"),
+    summaryRow("国泰海通−前20平均", stats.alphaTop20, "alpha"),
+  ].join("");
+  document.getElementById("body").innerHTML = html + (q ? "" : footer);
 }
 
 function toCsv() {
@@ -89,7 +166,15 @@ function toCsv() {
     labs.forEach((lab) => headers.push(`${title}${lab}`));
   }
   const lines = [headers.join(",")];
-  const all = data.rows.concat([{ name: "行业β", ...data.beta }]);
+  const stats = summaries(data);
+  const all = data.rows.concat([
+    { name: "行业β", ...stats.beta },
+    { name: "前15平均", ...stats.top15 },
+    { name: "前20平均", ...stats.top20 },
+    { name: "国泰海通−行业β", ...stats.alphaBeta },
+    { name: "国泰海通−前15平均", ...stats.alphaTop15 },
+    { name: "国泰海通−前20平均", ...stats.alphaTop20 },
+  ]);
   for (const r of all) {
     const vals = [r.name];
     for (const [key] of GROUPS) {
