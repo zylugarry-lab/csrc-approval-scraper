@@ -1,7 +1,10 @@
 {
   "docs_url": "https://docs.qq.com/sheet/DS0ZwRnVRS1NURnF1",
   "docs_id": "DS0ZwRnVRS1NURnF1",
-  "source": "local-seed",
-  "synced_at": "2026-12-16 16:10:00",
-  "note": "浏览器使用 filing.json 轻量快照"
+  "source": "tencent-docs",
+  "synced_at": "2026-12-21 13:55:52",
+  "sheets": [
+    "成立备案2026年",
+    "变更&终止&清算2026年"
+  ]
 }
