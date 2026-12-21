@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id);
 const DATA_URL = "./data/filing.json";
 const META_URL = "./data/meta.json";
 const DOCS_URL = "https://docs.qq.com/sheet/DS0ZwRnVRS1NURnF1";
+const SYNC_URL = "https://beian-sync-proxy.app.workbuddy.host/api/snapshot?fresh=1&sharecode=T6P3I6X3CY";
 
 let snapshot = null;
 let meta = { synced_at: null, docs_url: DOCS_URL };
@@ -195,27 +196,38 @@ function runSummary() {
   runTimer = setTimeout(runSummaryNow, 0);
 }
 
-async function loadFromRepo() {
-  setStatus($("sourceStatus"), "加载中…");
+async function loadFromRepo(forceSync = false) {
+  setStatus($("sourceStatus"), forceSync ? "正在从腾讯文档同步…（约 10 秒）" : "加载中…");
   try {
-    const bust = `t=${Date.now()}`;
-    const [snapRes, metaRes] = await Promise.all([
-      fetch(`${DATA_URL}?${bust}`),
-      fetch(`${META_URL}?${bust}`).catch(() => null),
-    ]);
-    if (!snapRes.ok) throw new Error(`filing.json ${snapRes.status}`);
-    snapshot = await snapRes.json();
-    if (metaRes && metaRes.ok) {
-      meta = { ...meta, ...(await metaRes.json()) };
+    if (forceSync) {
+      const res = await fetch(SYNC_URL, { cache: "no-store" });
+      if (!res.ok) throw new Error(`同步失败 ${res.status}`);
+      const payload = await res.json();
+      if (!payload?.snapshot) throw new Error("同步返回没有数据");
+      snapshot = payload.snapshot;
+      meta = { ...meta, ...(payload.meta || {}) };
+    } else {
+      const bust = `t=${Date.now()}`;
+      const [snapRes, metaRes] = await Promise.all([
+        fetch(`${DATA_URL}?${bust}`),
+        fetch(`${META_URL}?${bust}`).catch(() => null),
+      ]);
+      if (!snapRes.ok) throw new Error(`filing.json ${snapRes.status}`);
+      snapshot = await snapRes.json();
+      if (metaRes && metaRes.ok) {
+        meta = { ...meta, ...(await metaRes.json()) };
+      }
     }
     const c = snapshot.counts || {};
+    const suffix = forceSync ? " · 实时同步" : "";
     setStatus(
       $("sourceStatus"),
-      `已加载 · 成立 ${c.establish || 0} 条 · 变更终止 ${c.change || 0} 条 · 同步于 ${meta.synced_at || "-"}`
+      `已加载 · 成立 ${c.establish || 0} 条 · 变更终止 ${c.change || 0} 条 · 同步于 ${meta.synced_at || "-"}${suffix}`
     );
     runSummaryNow();
   } catch (e) {
-    setStatus($("sourceStatus"), String(e.message || e), true);
+    if (forceSync) setStatus($("sourceStatus"), `实时同步失败：${String(e.message || e)}；当前仍显示上一次快照。`, true);
+    else setStatus($("sourceStatus"), String(e.message || e), true);
   }
 }
 
@@ -252,7 +264,7 @@ function init() {
   bindPresets();
   $("docsLink").href = DOCS_URL;
   $("btnRun").addEventListener("click", runSummary);
-  $("btnReload").addEventListener("click", loadFromRepo);
+  $("btnReload").addEventListener("click", () => loadFromRepo(true));
   $("establishField").addEventListener("change", runSummary);
   $("changeField").addEventListener("change", runSummary);
   $("includeHost").addEventListener("change", runSummary);
