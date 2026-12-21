@@ -21,6 +21,8 @@ jobs:
       - name: Pull Tencent Docs
         id: pull
         continue-on-error: true
+        env:
+          TENCENT_DOCS_TOKEN: ${{ secrets.TENCENT_DOCS_TOKEN }}
         run: python simu/beian/sync_tencent.py
       - name: Commit if changed
         if: steps.pull.outcome == 'success'
@@ -37,4 +39,4 @@ jobs:
       - name: Warn if not public
         if: steps.pull.outcome != 'success'
         run: |
-          echo "::warning::腾讯文档同步失败（多半是未对「获得链接的人可查看」开放）。看板仍使用仓库内上一份快照。"
+          echo "::warning::腾讯文档同步失败（检查仓库 Secret TENCENT_DOCS_TOKEN 是否过期或被重置）。看板仍使用仓库内上一份快照。"
