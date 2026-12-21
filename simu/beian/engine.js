@@ -41,6 +41,7 @@ function summarizeSnapshot(snap, opts) {
   const end = opts.end;
   const estKey = dateFieldKey(opts.establishDateField || "成立时间");
   const chKey = dateFieldKey(opts.changeDateField || "生效时间");
+  const endKey = dateFieldKey(opts.endingDateField || opts.changeDateField || "生效时间");
   const includeHost = !!opts.includeHostChange;
 
   const establish = emptyEst();
@@ -74,14 +75,14 @@ function summarizeSnapshot(snap, opts) {
   const chList = snap.change || [];
   for (let i = 0; i < chList.length; i++) {
     const row = chList[i];
-    const d = row[chKey];
-    if (!d || d < start || d > end) continue;
     const content = row.t;
-    contentBreakdown[content] = (contentBreakdown[content] || 0) + 1;
     const cat = row.c;
 
     const isChange = content === "变更" || (includeHost && content === "变更投资主办");
     if (isChange) {
+      const d = row[chKey];
+      if (!d || d < start || d > end) continue;
+      contentBreakdown[content] = (contentBreakdown[content] || 0) + 1;
       if (!CATEGORY_TYPES.includes(cat)) {
         unmatched.push({ name: row.n, category: cat, reason: "分类为空/异常" });
         continue;
@@ -97,6 +98,9 @@ function summarizeSnapshot(snap, opts) {
     }
 
     if (content === "终止" || content === "清算" || content === "终止、清算") {
+      const d = row[endKey];
+      if (!d || d < start || d > end) continue;
+      contentBreakdown[content] = (contentBreakdown[content] || 0) + 1;
       if (!CATEGORY_TYPES.includes(cat)) continue;
       if (content === "终止、清算") {
         ending[cat]["终止"] += 1;
@@ -105,6 +109,12 @@ function summarizeSnapshot(snap, opts) {
         ending[cat][content] += 1;
       }
       endingRows += 1;
+      continue;
+    }
+
+    const d = row[chKey];
+    if (d && d >= start && d <= end) {
+      contentBreakdown[content] = (contentBreakdown[content] || 0) + 1;
     }
   }
 
