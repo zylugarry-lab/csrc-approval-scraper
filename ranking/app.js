@@ -72,9 +72,7 @@ function summaries(data) {
     beta,
     top15,
     top20,
-    alphaBeta: alpha(beta),
-    alphaTop15: alpha(top15),
-    alphaTop20: alpha(top20),
+    alpha: alpha(beta),
   };
 }
 
@@ -150,9 +148,7 @@ function render() {
     summaryRow("行业β", stats.beta, "beta"),
     summaryRow("前15平均", stats.top15, "beta"),
     summaryRow("前20平均", stats.top20, "beta"),
-    summaryRow("国泰海通−行业β", stats.alphaBeta, "alpha"),
-    summaryRow("国泰海通−前15平均", stats.alphaTop15, "alpha"),
-    summaryRow("国泰海通−前20平均", stats.alphaTop20, "alpha"),
+    summaryRow("alpha", stats.alpha, "alpha"),
   ].join("");
   document.getElementById("body").innerHTML = html + (q ? "" : footer);
 }
@@ -171,9 +167,7 @@ function toCsv() {
     { name: "行业β", ...stats.beta },
     { name: "前15平均", ...stats.top15 },
     { name: "前20平均", ...stats.top20 },
-    { name: "国泰海通−行业β", ...stats.alphaBeta },
-    { name: "国泰海通−前15平均", ...stats.alphaTop15 },
-    { name: "国泰海通−前20平均", ...stats.alphaTop20 },
+    { name: "alpha", ...stats.alpha },
   ]);
   for (const r of all) {
     const vals = [r.name];
