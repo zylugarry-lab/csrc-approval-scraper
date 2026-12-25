@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import re
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -111,10 +112,11 @@ DEFAULT_HEADERS = {
     "Origin": "https://neris.csrc.gov.cn",
 }
 
-REQUEST_DELAY = 0.15
+REQUEST_DELAY = 0.05
 MAX_RETRIES = 3
 RETRY_DELAY = 2
 PAGE_SIZE = 1000  # 接口实测支持；显著减少翻页次数
+FETCH_WORKERS = 8  # 翻页并发
 
 # 基金分类
 FUND_CATEGORIES = ["货币型", "债券型", "混合型", "股票型", "REITs", "QDII", "ETF", "FOF"]
@@ -2514,96 +2516,72 @@ class CSRCScraperGUI:
             if dtype == "range":
                 start_date = data_start
                 end_date = self.end_entry.get().strip()
-                self.logger.info("开始爬取 %s 至 %s 的 %s 数据", start_date, end_date, mode)
-                data = self._fetch_date_range(client, mode, start_date, end_date)
                 date_suffix = f"{start_date}_to_{end_date}"
             elif dtype == "single":
-                date_str = self.single_entry.get().strip()
-                self.logger.info("开始爬取 %s 的 %s 数据", date_str, mode)
-                data = self._fetch_daily(client, mode, date_str)
-                date_suffix = date_str
+                start_date = end_date = self.single_entry.get().strip()
+                date_suffix = start_date
             elif dtype == "today":
-                date_str = datetime.now().strftime("%Y-%m-%d")
-                self.logger.info("开始爬取今日 (%s) 的 %s 数据", date_str, mode)
-                data = self._fetch_daily(client, mode, date_str)
-                date_suffix = date_str
+                start_date = end_date = today_str
+                date_suffix = start_date
             elif dtype == "yesterday":
-                date_str = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
-                self.logger.info("开始爬取昨日 (%s) 的 %s 数据", date_str, mode)
-                data = self._fetch_daily(client, mode, date_str)
-                date_suffix = date_str
+                start_date = end_date = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+                date_suffix = start_date
             elif dtype == "all":
-                end_date = today_str
-                self.logger.info(
-                    "开始爬取 %s 至 %s 的 %s 数据（全部历史，自开始日期起）",
-                    data_start,
-                    end_date,
-                    mode,
-                )
-                data = self._fetch_date_range(client, mode, data_start, end_date)
-                date_suffix = f"{data_start}_to_{end_date}"
                 start_date = data_start
+                end_date = today_str
+                date_suffix = f"{data_start}_to_{end_date}"
             else:
                 return
 
-            # 仅当导出 progress 汇总 Excel 时，才额外拉全历史用于 ETF 新主题对比（避免无谓耗时）
             etf_output_end_date = None
+            need_etf_sheets = (
+                mode == "progress"
+                and want_excel
+                and self.progress_layout_var.get() == "summary"
+            )
             if mode == "progress":
-                if dtype == "range":
-                    etf_output_end_date = end_date
-                elif dtype in ("single", "today", "yesterday"):
-                    etf_output_end_date = date_suffix
-                elif dtype == "all":
-                    etf_output_end_date = end_date
+                etf_output_end_date = end_date
 
-                if want_excel and self.progress_layout_var.get() == "summary":
-                    if bool(self.etf_full_history_var.get()):
-                        try:
-                            self.logger.info(
-                                "ETF相关Sheet：开始抓取全历史数据（自 %s，不受主日期范围影响）...",
-                                DEFAULT_DATA_START_DATE,
-                            )
-                            etf_theme_compare_base = self._fetch_all(client, "progress")
-                            self.logger.info(
-                                "ETF相关Sheet：全历史共抓到 %d 条 progress 记录",
-                                len(etf_theme_compare_base),
-                            )
-                        except Exception as e:
-                            self.logger.warning(
-                                "ETF全历史基线抓取失败，将尝试 2026 起基线：%s", e
-                            )
-                    if etf_theme_compare_base is None:
-                        # 日常「今日」等短区间不含卡在接收材料（任务一）的较早申请日；
-                        # 默认补拉 2026-01-01 起基线，避免 ETF_接收材料超7工作日 空表。
-                        if dtype in ("range", "all"):
-                            covers_baseline = (
-                                data_start <= ETF_SHEETS_START_DATE and end_date >= today_str
-                            )
-                        else:
-                            covers_baseline = False
-                        if covers_baseline:
-                            self.logger.info(
-                                "主区间已覆盖 ETF Sheet 基线（%s 起），跳过额外抓取",
-                                ETF_SHEETS_START_DATE,
-                            )
-                        else:
-                            try:
-                                self.logger.info(
-                                    "ETF相关Sheet：抓取 %s 起基线（接收材料超期/新主题；约数秒）...",
-                                    ETF_SHEETS_START_DATE,
-                                )
-                                etf_theme_compare_base = self._fetch_date_range(
-                                    client, "progress", ETF_SHEETS_START_DATE, today_str
-                                )
-                                self.logger.info(
-                                    "ETF相关Sheet：2026 起基线共 %d 条",
-                                    len(etf_theme_compare_base or []),
-                                )
-                            except Exception as e:
-                                self.logger.warning(
-                                    "ETF 2026 基线抓取失败，将退回主日期范围（接收材料表可能为空）：%s",
-                                    e,
-                                )
+            if need_etf_sheets:
+                if bool(self.etf_full_history_var.get()):
+                    bl_start, bl_end = DEFAULT_DATA_START_DATE, today_str
+                else:
+                    bl_start, bl_end = ETF_SHEETS_START_DATE, today_str
+
+                def _covers(outer_s, outer_e, inner_s, inner_e):
+                    return outer_s <= inner_s and outer_e >= inner_e
+
+                if _covers(start_date, end_date, bl_start, bl_end):
+                    self.logger.info("主区间已覆盖 ETF 基线，一次拉取 %s～%s", start_date, end_date)
+                    pool = self._fetch_date_range(client, mode, start_date, end_date)
+                    data = pool
+                    etf_theme_compare_base = [
+                        r for r in pool if _match_date_range(r, mode, bl_start, bl_end)
+                    ]
+                elif _covers(bl_start, bl_end, start_date, end_date):
+                    self.logger.info(
+                        "一次拉取 ETF 基线 %s～%s，再裁出主区间 %s～%s",
+                        bl_start,
+                        bl_end,
+                        start_date,
+                        end_date,
+                    )
+                    pool = self._fetch_date_range(client, mode, bl_start, bl_end)
+                    etf_theme_compare_base = pool
+                    data = [r for r in pool if _match_date_range(r, mode, start_date, end_date)]
+                else:
+                    fetch_start, fetch_end = min(start_date, bl_start), max(end_date, bl_end)
+                    self.logger.info(
+                        "主区间与 ETF 基线取并集一次拉取 %s～%s", fetch_start, fetch_end
+                    )
+                    pool = self._fetch_date_range(client, mode, fetch_start, fetch_end)
+                    data = [r for r in pool if _match_date_range(r, mode, start_date, end_date)]
+                    etf_theme_compare_base = [
+                        r for r in pool if _match_date_range(r, mode, bl_start, bl_end)
+                    ]
+            else:
+                self.logger.info("开始爬取 %s 至 %s 的 %s 数据", start_date, end_date, mode)
+                data = self._fetch_date_range(client, mode, start_date, end_date)
 
             if self._stopped:
                 self.logger.info("爬取已停止")
@@ -2761,97 +2739,63 @@ class CSRCScraperGUI:
                 _open_path(f)
                 break
 
-    def _fetch_all(self, client, mode):
+    def _fetch_one_page(self, mode: str, page_num: int) -> Tuple[int, List[Dict]]:
+        """独立 Session 拉一页，便于并发。"""
+        local = CSRCClient(delay=0)
         if mode == "progress":
-            extractor = extract_progress_records
+            resp = local.get_progress_list(page_num=page_num, page_size=PAGE_SIZE)
+            records = extract_progress_records(resp)
         elif mode == "result":
-            extractor = extract_result_records
+            resp = local.get_result_list(page_num=page_num, page_size=PAGE_SIZE)
+            records = extract_result_records(resp)
         else:
-            extractor = extract_review_records
+            resp = local.get_review_list(page_num=page_num, page_size=PAGE_SIZE)
+            records = extract_review_records(resp)
+        return page_num, records
 
-        all_records = []
-        resp = client.get_progress_list(page_num=1) if mode == "progress" else (client.get_result_list(page_num=1) if mode == "result" else client.get_review_list(page_num=1))
-        all_records.extend(extractor(resp))
-        total = resp.get("data", {}).get("total", 0)
-        total_pages = (total + PAGE_SIZE - 1) // PAGE_SIZE
-        self.logger.info("总记录数: %d, 总页数: %d", total, total_pages)
-
-        for page in range(2, total_pages + 1):
-            if self._stopped:
-                break
-            self.logger.info("获取第 %d / %d 页...", page, total_pages)
-            resp = client.get_progress_list(page_num=page) if mode == "progress" else (client.get_result_list(page_num=page) if mode == "result" else client.get_review_list(page_num=page))
-            all_records.extend(extractor(resp))
-
-        return all_records
+    def _fetch_all(self, client, mode):
+        del client
+        start = DEFAULT_DATA_START_DATE
+        end = datetime.now().strftime("%Y-%m-%d")
+        return self._fetch_date_range(None, mode, start, end)
 
     def _fetch_daily(self, client, mode, date_str):
-        if mode == "progress":
-            extractor = extract_progress_records
-        elif mode == "result":
-            extractor = extract_result_records
-        else:
-            extractor = extract_review_records
-
-        all_records = []
-        page = 1
-        consecutive_empty = 0
-
-        while consecutive_empty < 3:
-            if self._stopped:
-                break
-            resp = client.get_progress_list(page_num=page) if mode == "progress" else (client.get_result_list(page_num=page) if mode == "result" else client.get_review_list(page_num=page))
-            records = extractor(resp)
-            filtered = [r for r in records if _match_date(r, date_str, mode)]
-            all_records.extend(filtered)
-
-            if not filtered:
-                consecutive_empty = consecutive_empty + 1 if _has_records_before_start(records, mode, date_str) else 0
-            else:
-                consecutive_empty = 0
-
-            if records and _has_records_before_start(records, mode, date_str):
-                break
-            page += 1
-            if page > 500:
-                break
-
-        self.logger.info("%s 共找到 %d 条记录", date_str, len(all_records))
-        return all_records
+        # 与区间相同：并发翻页到早于目标日即停
+        return self._fetch_date_range(client, mode, date_str, date_str)
 
     def _fetch_date_range(self, client, mode, start_date, end_date):
-        if mode == "progress":
-            extractor = extract_progress_records
-        elif mode == "result":
-            extractor = extract_result_records
-        else:
-            extractor = extract_review_records
-
-        all_records = []
+        del client  # 并发时每页独立 Session
+        all_records: List[Dict] = []
         page = 1
-
-        while True:
-            if self._stopped:
-                break
-            resp = client.get_progress_list(page_num=page) if mode == "progress" else (client.get_result_list(page_num=page) if mode == "result" else client.get_review_list(page_num=page))
-            records = extractor(resp)
-            if not records:
-                break
-
-            filtered = [r for r in records if _match_date_range(r, mode, start_date, end_date)]
-            all_records.extend(filtered)
-
-            # 接口按时间倒序分页。若当前页所有记录都早于 start_date，后续页也必然更早，可立刻停止。
-            if _has_records_before_start(records, mode, start_date):
-                self.logger.info("已翻到早于起始日的数据（第 %d 页），停止翻页", page)
-                break
-
-            if page % 10 == 0:
-                self.logger.info("已翻页到第 %d 页，范围内累计 %d 条", page, len(all_records))
-
-            page += 1
-            if page > 2000:
-                break
+        stop = False
+        max_page = 2000
+        while not stop and page <= max_page and not self._stopped:
+            batch = list(range(page, min(page + FETCH_WORKERS, max_page + 1)))
+            t_batch = time.time()
+            results: Dict[int, List[Dict]] = {}
+            with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
+                futs = [pool.submit(self._fetch_one_page, mode, p) for p in batch]
+                for fut in as_completed(futs):
+                    pnum, records = fut.result()
+                    results[pnum] = records
+            self.logger.info(
+                "并发拉取第 %d–%d 页完成（%.1fs）",
+                batch[0],
+                batch[-1],
+                time.time() - t_batch,
+            )
+            for p in sorted(results):
+                records = results[p]
+                if not records:
+                    stop = True
+                    break
+                filtered = [r for r in records if _match_date_range(r, mode, start_date, end_date)]
+                all_records.extend(filtered)
+                if _has_records_before_start(records, mode, start_date):
+                    self.logger.info("已翻到早于起始日的数据（第 %d 页），停止翻页", p)
+                    stop = True
+                    break
+            page += FETCH_WORKERS
 
         self.logger.info("%s 至 %s 共找到 %d 条记录", start_date, end_date, len(all_records))
         return all_records

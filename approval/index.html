@@ -241,17 +241,37 @@
       setTimeout(() => URL.revokeObjectURL(url), 4000);
     }
 
+    // git push 后 raw 立刻可读；Pages 重建往往还要约一分钟。优先 raw，回退 Pages。
+    const OUT_BASES = [
+      "https://raw.githubusercontent.com/zylugarry-lab/csrc-approval-scraper/main/approval/out/",
+      "./out/"
+    ];
+
+    async function fetchOut(path) {
+      const stamp = Date.now();
+      for (const base of OUT_BASES) {
+        try {
+          const resp = await fetch(base + path + "?t=" + stamp, { cache: "no-store" });
+          if (resp.ok) return resp;
+        } catch (_) {}
+      }
+      return null;
+    }
+
     async function waitForMeta(id, statusEl) {
       const started = Date.now();
+      let attempt = 0;
       while (Date.now() - started < 40 * 60 * 1000) {
-        await new Promise((resolve) => setTimeout(resolve, 5000));
+        const delay = attempt < 8 ? 2000 : attempt < 20 ? 3000 : 5000;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        attempt += 1;
         const mins = Math.floor((Date.now() - started) / 60000);
         if (mins >= 1) {
           statusEl.textContent = "正在生成，已等待 " + mins + " 分钟。长区间和 ETF 全历史会更久，请不要关闭页面。";
         }
         try {
-          const resp = await fetch("./out/" + id + ".json?t=" + Date.now(), { cache: "no-store" });
-          if (resp.ok) {
+          const resp = await fetchOut(id + ".json");
+          if (resp) {
             const meta = await resp.json();
             if (meta && (meta.error || (meta.file && meta.filename))) return meta;
           }
@@ -294,8 +314,8 @@
         const id = await enqueue(payload);
         const meta = await waitForMeta(id, statusEl);
         if (meta.error) throw new Error(meta.error);
-        const fileResp = await fetch("./out/" + encodeURIComponent(meta.file) + "?t=" + Date.now(), { cache: "no-store" });
-        if (!fileResp.ok) throw new Error("文件还没有发布出来");
+        const fileResp = await fetchOut(encodeURIComponent(meta.file));
+        if (!fileResp) throw new Error("文件还没有发布出来");
         saveBlob(await fileResp.blob(), meta.filename);
         statusEl.textContent = "已开始下载。若浏览器询问保存位置，保存后用 Excel 或 WPS 打开。";
       } catch (err) {
