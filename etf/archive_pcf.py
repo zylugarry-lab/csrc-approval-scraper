@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Archive the latest SSE active-ETF PCF files and refresh the date list."""
+"""Archive the latest active-ETF PCF files and refresh the date list."""
 
 import json
 import os
@@ -12,14 +12,19 @@ import requests
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(ROOT, "data")
 SSE_CODES = ["581000", "581010", "581020", "581030", "581050", "581060", "581070", "581080", "581090"]
-HEADERS = {
+SZ_CODES = ["158900", "158901", "158902", "158903", "158905", "158906", "158907", "158908", "158909"]
+SSE_HEADERS = {
     "User-Agent": "Mozilla/5.0",
     "Referer": "https://www.sse.com.cn/disclosure/fund/etflist/",
 }
+SZ_HEADERS = {
+    "User-Agent": "Mozilla/5.0",
+    "Referer": "https://www.szse.cn/",
+}
 
 
-def sse_dates():
-    folder = os.path.join(DATA, "沪市")
+def market_dates(market):
+    folder = os.path.join(DATA, market)
     if not os.path.isdir(folder):
         return []
     dates = []
@@ -30,10 +35,19 @@ def sse_dates():
     return sorted(dates)
 
 
+def price_dates():
+    folder = os.path.join(DATA, "收盘价")
+    if not os.path.isdir(folder):
+        return []
+    return sorted(name[:8] for name in os.listdir(folder) if name.endswith(".json") and name[:8].isdigit())
+
+
 def write_manifest():
     os.makedirs(DATA, exist_ok=True)
     payload = {
-        "sseDates": sse_dates(),
+        "sseDates": market_dates("沪市"),
+        "szDates": market_dates("深市"),
+        "priceDates": price_dates(),
         "updatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     with open(os.path.join(DATA, "manifest.json"), "w", encoding="utf-8") as handle:
@@ -42,14 +56,13 @@ def write_manifest():
     return payload
 
 
-def archive_latest():
-    session = requests.Session()
-    saved = []
+def archive_sse(session):
+    day = ""
     for code in SSE_CODES:
         response = session.get(
             "https://query.sse.com.cn/etfDownload/downloadETF2Bulletin.do",
             params={"fundCode": code},
-            headers=HEADERS,
+            headers=SSE_HEADERS,
             timeout=30,
         )
         response.raise_for_status()
@@ -64,11 +77,39 @@ def archive_latest():
         path = os.path.join(folder, f"ssepcf_{code}_{day}.xml")
         with open(path, "wb") as handle:
             handle.write(response.content)
-        saved.append(path)
-        print(f"saved {code} {day}")
+        print(f"saved sse {code} {day}")
+    return day
+
+
+def archive_sz(session, day):
+    saved = 0
+    folder = os.path.join(DATA, "深市", day)
+    for code in SZ_CODES:
+        url = f"https://reportdocs.static.szse.cn/files/text/etf/ETF{code}{day}.txt"
+        response = session.get(url, headers=SZ_HEADERS, timeout=20)
+        if response.status_code != 200 or len(response.content) < 200:
+            print(f"skip sz {code} {day} {response.status_code}")
+            continue
+        text = response.content.decode("gbk", errors="replace")
+        if "申购赎回" not in text or "主动" not in text:
+            print(f"skip sz {code} {day} not active")
+            continue
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, f"ETF{code}{day}.txt")
+        with open(path, "wb") as handle:
+            handle.write(response.content)
+        saved += 1
+        print(f"saved sz {code} {day}")
+    return saved
+
+
+def archive_latest():
+    session = requests.Session()
+    day = archive_sse(session)
+    archive_sz(session, day)
     manifest = write_manifest()
     print("dates", ",".join(manifest["sseDates"]))
-    return saved
+    return day
 
 
 if __name__ == "__main__":

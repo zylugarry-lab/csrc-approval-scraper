@@ -21,9 +21,13 @@ const summaryEl = document.getElementById("summary");
 const toolbar = document.getElementById("toolbar");
 const tableWrap = document.getElementById("tableWrap");
 const tbody = document.getElementById("tbody");
+const topTitle = document.getElementById("topTitle");
+const topWrap = document.getElementById("topWrap");
+const topBody = document.getElementById("topBody");
 
-let manifest = { sseDates: [] };
+let manifest = { sseDates: [], szDates: [], priceDates: [] };
 let resultRows = [];
+let topRows = [];
 let marketFilter = "全部";
 
 function ymd(date) {
@@ -118,8 +122,12 @@ async function loadSse(code, day) {
 }
 
 async function loadSz(code, day) {
-  const live = `https://reportdocs.static.szse.cn/files/text/etf/ETF${code}${day}.txt`;
-  const response = await fetch(live);
+  const archived = `../data/深市/${day}/ETF${code}${day}.txt`;
+  let response = await fetch(archived);
+  if (!response.ok) {
+    const live = `https://reportdocs.static.szse.cn/files/text/etf/ETF${code}${day}.txt`;
+    response = await fetch(live);
+  }
   if (!response.ok) return null;
   const buffer = await response.arrayBuffer();
   const text = new TextDecoder("gbk").decode(buffer);
@@ -127,6 +135,36 @@ async function loadSz(code, day) {
   const parsed = parseSz(text);
   if (!Object.keys(parsed.holdings).length) return null;
   return parsed;
+}
+
+async function loadPrices(day) {
+  const response = await fetch(`../data/收盘价/${day}.json`);
+  if (!response.ok) return null;
+  return response.json();
+}
+
+function rankTop(holdings, prices) {
+  const valued = [];
+  for (const [code, info] of Object.entries(holdings)) {
+    if (info.qty <= 0) continue;
+    const price = prices[code];
+    if (!price || !price.close) continue;
+    valued.push({
+      code,
+      name: info.name,
+      qty: info.qty,
+      close: Number(price.close),
+      priceDay: price.day || "",
+      value: info.qty * Number(price.close),
+    });
+  }
+  valued.sort((a, b) => b.value - a.value || a.code.localeCompare(b.code));
+  const total = valued.reduce((sum, item) => sum + item.value, 0);
+  return valued.slice(0, 10).map((item, index) => ({
+    ...item,
+    rank: index + 1,
+    weight: total ? item.value / total : 0,
+  }));
 }
 
 function render() {
@@ -142,6 +180,22 @@ function render() {
       <td>${row.prev ?? ""}</td>
       <td>${row.day ?? ""}</td>
       <td>${row.delta}</td>
+    </tr>
+  `).join("");
+  const tops = topRows.filter((row) => marketFilter === "全部" || row.market === marketFilter);
+  topBody.innerHTML = tops.map((row) => `
+    <tr>
+      <td>${row.day}</td>
+      <td>${row.market}</td>
+      <td>${row.fund}</td>
+      <td>${row.fundName}</td>
+      <td>${row.rank}</td>
+      <td>${row.code}</td>
+      <td>${row.name}</td>
+      <td>${row.qty}</td>
+      <td>${row.close.toFixed(2)}</td>
+      <td>${row.priceDay}</td>
+      <td>${(row.weight * 100).toFixed(2)}%</td>
     </tr>
   `).join("");
 }
@@ -164,7 +218,53 @@ function downloadExcel() {
     const sheet = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 基金代码: "", 基金简称: "", 变动: "", 股票代码: "", 股票名称: "" }]);
     XLSX.utils.book_append_sheet(book, sheet, `${market}持股变动`);
   }
+  for (const market of ["沪市", "深市"]) {
+    const rows = topRows.filter((row) => row.market === market).map((row) => ({
+      日期: row.day,
+      基金代码: row.fund,
+      基金简称: row.fundName,
+      排名: row.rank,
+      股票代码: row.code,
+      股票名称: row.name,
+      股数: row.qty,
+      收盘价: row.close,
+      价格日期: row.priceDay,
+      权重: row.weight,
+    }));
+    const sheet = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 日期: "", 基金代码: "", 基金简称: "" }]);
+    XLSX.utils.book_append_sheet(book, sheet, `${market}前十大`);
+  }
   XLSX.writeFile(book, `主动ETF-PCF持股变动-${day}.xlsx`);
+}
+
+async function collectTop(day, notes) {
+  const prices = await loadPrices(day);
+  if (!prices) {
+    notes.push(`${day} 没有收盘价，前十大先不算。`);
+    return;
+  }
+  const priceDays = new Set();
+  if (manifest.sseDates.includes(day)) {
+    for (const [code, name] of SSE_FUNDS) {
+      const holdings = await loadSse(code, day);
+      if (!holdings) continue;
+      for (const item of rankTop(holdings, prices)) {
+        priceDays.add(item.priceDay);
+        topRows.push({ day, market: "沪市", fund: code, fundName: name, ...item });
+      }
+    }
+  }
+  for (const code of SZ_CODES) {
+    const parsed = await loadSz(code, day);
+    if (!parsed) continue;
+    for (const item of rankTop(parsed.holdings, prices)) {
+      priceDays.add(item.priceDay);
+      topRows.push({ day, market: "深市", fund: code, fundName: parsed.name || code, ...item });
+    }
+  }
+  const used = [...priceDays].filter(Boolean).sort();
+  if (used.length === 1 && used[0] === day) notes.push(`${day} 前十大按 ${day} 收盘价排序。`);
+  else if (used.length) notes.push(`${day} 前十大按 ${used.join("、")} 收盘价排序。`);
 }
 
 async function generate() {
@@ -182,8 +282,11 @@ async function generate() {
   downloadBtn.classList.add("hidden");
   toolbar.classList.add("hidden");
   tableWrap.classList.add("hidden");
+  topTitle.classList.add("hidden");
+  topWrap.classList.add("hidden");
   summaryEl.textContent = "";
   resultRows = [];
+  topRows = [];
   marketFilter = "全部";
   const notes = [];
   try {
@@ -219,9 +322,9 @@ async function generate() {
         resultRows.push({ market: "深市", fund: code, fundName: szNames[code], ...change });
       }
     }
+    await collectTop(prev, notes);
+    await collectTop(day, notes);
     const unchanged = [];
-    const funds = new Map();
-    for (const row of resultRows) funds.set(row.fund, row.fundName);
     const seen = new Set(resultRows.map((row) => row.fund));
     if (sseReady) {
       for (const [code, name] of SSE_FUNDS) if (!seen.has(code)) unchanged.push(`${code} ${name}`);
@@ -241,6 +344,10 @@ async function generate() {
     render();
     toolbar.classList.remove("hidden");
     tableWrap.classList.remove("hidden");
+    if (topRows.length) {
+      topTitle.classList.remove("hidden");
+      topWrap.classList.remove("hidden");
+    }
     downloadBtn.classList.remove("hidden");
     setStatus("");
   } catch (error) {
@@ -255,11 +362,12 @@ async function boot() {
     const response = await fetch("../data/manifest.json");
     if (response.ok) manifest = await response.json();
   } catch (error) {
-    manifest = { sseDates: [] };
+    manifest = { sseDates: [], szDates: [], priceDates: [] };
   }
-  const latest = lastWeekday(new Date());
+  const latestArchive = [...(manifest.sseDates || [])].reverse()[0];
+  const latest = latestArchive || lastWeekday(new Date());
   dayInput.value = iso(latest);
-  const archivedBefore = [...manifest.sseDates].reverse().find((item) => item < latest);
+  const archivedBefore = [...(manifest.sseDates || [])].reverse().find((item) => item < latest);
   prevInput.value = iso(archivedBefore || shiftWeekday(latest, -1));
   setStatus("");
 }
